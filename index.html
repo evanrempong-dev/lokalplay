@@ -201,6 +201,9 @@
   .field input:focus,.field select:focus,.field textarea:focus{outline:2px solid var(--brand);outline-offset:1px;border-color:transparent}
   .field input:disabled{opacity:.45}
   .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+  .form-error{display:none;margin-top:16px;background:rgba(255,92,92,.12);border:1px solid rgba(255,92,92,.65);color:#ffb3b3;border-radius:14px;padding:12px 16px;font-size:.92rem;font-weight:700}
+  .form-error.show{display:block}
+  .field input.invalid,.field select.invalid,.field textarea.invalid{border-color:#ff5c5c;outline:2px solid rgba(255,92,92,.55);outline-offset:1px}
   .split{display:grid;grid-template-columns:.85fr 1.15fr;gap:48px;align-items:start}
   .split h2{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:900;text-transform:uppercase;letter-spacing:-.02em}
   .steps{display:grid;gap:22px;margin-top:34px}
@@ -341,7 +344,7 @@
     </div>
 
     <div class="jubel-form-wrap" id="jubelFormWrap">
-      <form class="form-card" id="jubelForm">
+      <form class="form-card" id="jubelForm" novalidate>
         <div class="form-grid">
           <div class="field">
             <label for="jTitle">Judul listing</label>
@@ -368,6 +371,7 @@
           </div>
         </div>
         <input class="hp" type="text" id="jHp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <div class="form-error" id="jError" role="alert"></div>
         <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn btn-accent" type="submit" id="jSubmit">Pasang Listing</button>
           <button class="btn btn-ghost" type="button" id="cancelJubel">Batal</button>
@@ -392,7 +396,7 @@
           <div class="step"><span class="n">3</span><div><b>Ikut dipromosiin</b><p>Rotasi Game Hari Ini muter ke semua game — giliranmu bakal datang.</p></div></div>
         </div>
       </div>
-      <form class="form-card" id="gameForm">
+      <form class="form-card" id="gameForm" novalidate>
         <div class="form-grid">
           <div class="field">
             <label for="gTitle">Judul game</label>
@@ -436,14 +440,15 @@
           </div>
           <div class="field full">
             <label for="gLink">Link main / unduh</label>
-            <input id="gLink" type="url" required maxlength="400" placeholder="https://…" inputmode="url" />
+            <input id="gLink" type="text" required maxlength="400" placeholder="itch.io/namagame atau https://…" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" />
           </div>
           <div class="field full">
             <label for="gCover">Link gambar sampul <span class="hint">(opsional, rasio 16:9 paling pas)</span></label>
-            <input id="gCover" type="url" maxlength="600" placeholder="https://…/sampul.jpg" inputmode="url" />
+            <input id="gCover" type="text" maxlength="600" placeholder="contoh.com/sampul.jpg (boleh tanpa https://)" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" />
           </div>
         </div>
         <input class="hp" type="text" id="gHp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <div class="form-error" id="gError" role="alert"></div>
         <button class="btn btn-brand" type="submit" id="gSubmit" style="margin-top:18px;width:100%">Daftarin Gameku</button>
       </form>
     </div>
@@ -556,9 +561,18 @@
     var s = str(v, 800);
     if (!s) return "";
     if (s.indexOf("assets/") === 0) return s;
+    if (s.indexOf("//") === 0) s = "https:" + s;
+    else if (/^https?:\/?\/?/i.test(s)){
+      s = s.replace(/^https?:\/?\/?/i, function(m){
+        return m.toLowerCase().indexOf("https") === 0 ? "https://" : "http://";
+      });
+    }
+    else if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return "";
+    else if (/^[^\s\/]+\.[^\s\/]+(\/\S*)?$/.test(s)) s = "https://" + s;
+    else return "";
     try {
       var u = new URL(s);
-      if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+      if ((u.protocol === "http:" || u.protocol === "https:") && u.hostname.indexOf(".") !== -1) return u.href;
     } catch(e){}
     return "";
   }
@@ -589,6 +603,28 @@
     t.classList.add("show");
     clearTimeout(t._timer);
     t._timer = setTimeout(function(){ t.classList.remove("show"); }, 3400);
+  }
+  function showFormError(errorId, msg, field){
+    var box = $(errorId);
+    box.textContent = "⚠️ " + msg;
+    box.classList.add("show");
+    if (field){
+      field.classList.add("invalid");
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+      if (field.scrollIntoView) field.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (box.scrollIntoView){
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+  function clearFormError(errorId, form){
+    var box = $(errorId);
+    box.textContent = "";
+    box.classList.remove("show");
+    if (form) Array.prototype.forEach.call(form.querySelectorAll(".invalid"), function(n){
+      n.classList.remove("invalid");
+      n.removeAttribute("aria-invalid");
+    });
   }
   function cooldown(key){
     var now = Date.now();
@@ -1159,6 +1195,15 @@
       else $("gPrice").focus();
     });
 
+    ["gameForm", "jubelForm"].forEach(function(formId){
+      $(formId).addEventListener("input", function(e){
+        if (e.target.classList && e.target.classList.contains("invalid")){
+          e.target.classList.remove("invalid");
+          e.target.removeAttribute("aria-invalid");
+        }
+      });
+    });
+
     $("mClose").addEventListener("click", closeDetail);
     $("overlay").addEventListener("click", function(e){
       if (e.target === $("overlay")) closeDetail();
@@ -1171,14 +1216,39 @@
     $("gameForm").addEventListener("submit", function(e){
       e.preventDefault();
       if ($("gHp").value) return;
-      if (cooldown("game")){ toast("Sabar sebentar ya, baru aja ngirim 🙏"); return; }
+      clearFormError("gError", e.target);
+      var wajib = [
+        ["gTitle", "Judul game belum diisi — tulis nama gamemu dulu ya."],
+        ["gDev", "Nama developer / studio belum diisi."],
+        ["gGenre", "Genre belum diisi — contoh: RPG atau Farming / Simulasi."],
+        ["gPlatform", "Platform belum diisi — contoh: Web, Android, atau WhatsApp."],
+        ["gDesc", "Deskripsi belum diisi — ceritain sedikit gamemu tentang apa."],
+        ["gLink", "Link main / unduh belum diisi — contoh: itch.io/namagame (boleh tanpa https://)."]
+      ];
+      for (var i = 0; i < wajib.length; i++){
+        var f = $(wajib[i][0]);
+        if (!str(f.value, 2000)){ showFormError("gError", wajib[i][1], f); return; }
+      }
       var priceType = $("gPriceType").value;
       var price = priceType === "Berbayar" ? Math.max(0, Number($("gPrice").value) || 0) : 0;
       if (priceType === "Berbayar" && price <= 0){
-        toast("Isi nominal harganya dulu ya, atau pilih Gratis.");
-        $("gPrice").focus();
+        showFormError("gError", "Harga dipilih Berbayar tapi nominalnya masih kosong — isi nominalnya, atau ganti jadi Gratis.", $("gPrice"));
         return;
       }
+      var link = safeUrl($("gLink").value);
+      if (!link){
+        showFormError("gError", "Link mainnya belum bener — tulis alamat gamemu, contoh: itch.io/namagame atau evanrempong-dev.github.io/gamemu (https:// boleh nggak ditulis, nanti ditambahin otomatis).", $("gLink"));
+        return;
+      }
+      var cover = "";
+      if (str($("gCover").value, 600)){
+        cover = safeUrl($("gCover").value);
+        if (!cover){
+          showFormError("gError", "Link gambar sampulnya belum bener — contoh: contoh.com/sampul.jpg, atau kosongin aja kolomnya kalau nggak punya.", $("gCover"));
+          return;
+        }
+      }
+      if (cooldown("game")){ showFormError("gError", "Sabar sebentar ya, baru aja ngirim — tunggu beberapa detik lalu coba lagi 🙏", null); return; }
       var payload = {
         title: str($("gTitle").value, 80),
         developer: str($("gDev").value, 60),
@@ -1187,11 +1257,10 @@
         priceType: priceType,
         price: price,
         description: str($("gDesc").value, 1200),
-        link: safeUrl($("gLink").value),
-        cover: safeUrl($("gCover").value),
+        link: link,
+        cover: cover,
         createdAt: Date.now()
       };
-      if (!payload.link){ toast("Link mainnya kelihatan nggak valid — cek lagi ya."); return; }
       var btn = $("gSubmit");
       btn.disabled = true; btn.textContent = "Mengirim…";
       postJSON(NODE + "/games.json", payload).then(function(res){
@@ -1199,11 +1268,13 @@
         if (game) state.games.push(game);
         e.target.reset();
         $("gPrice").disabled = true;
+        clearFormError("gError", e.target);
         renderAll();
         toast("🎉 \"" + payload.title + "\" udah masuk rak LokalPlay!");
         document.getElementById("katalog").scrollIntoView({ behavior: "smooth" });
       }).catch(function(){
-        toast("Gagal mengirim — koneksi/server lagi bermasalah. Coba lagi sebentar lagi.");
+        delete lastSubmit["game"];
+        showFormError("gError", "Gagal mengirim — koneksi/server lagi bermasalah. Isianmu nggak hilang, coba tekan Daftarin Gameku lagi sebentar lagi.", null);
       }).then(function(){
         btn.disabled = false; btn.textContent = "Daftarin Gameku";
       });
@@ -1213,14 +1284,24 @@
     $("jubelForm").addEventListener("submit", function(e){
       e.preventDefault();
       if ($("jHp").value) return;
-      if (cooldown("jubel")){ toast("Sabar sebentar ya, baru aja ngirim 🙏"); return; }
+      clearFormError("jError", e.target);
+      var wajib = [
+        ["jTitle", "Judul listing belum diisi."],
+        ["jPrice", "Harga belum diisi — contoh: 50000 atau Nego."],
+        ["jWa", "Nomor WhatsApp belum diisi — pembeli bakal chat ke nomor ini."],
+        ["jDesc", "Deskripsi belum diisi — ceritain kondisi barang/jasanya."]
+      ];
+      for (var i = 0; i < wajib.length; i++){
+        var f = $(wajib[i][0]);
+        if (!str(f.value, 2000)){ showFormError("jError", wajib[i][1], f); return; }
+      }
       var digits = $("jWa").value.replace(/[^0-9]/g, "");
       if (digits.indexOf("0") === 0) digits = "62" + digits.slice(1);
       if (digits.length < 9 || digits.length > 15){
-        toast("Nomor WhatsApp-nya kelihatan nggak valid — cek lagi ya.");
-        $("jWa").focus();
+        showFormError("jError", "Nomor WhatsApp-nya belum bener — tulis nomor aktifmu, contoh: 081234567890.", $("jWa"));
         return;
       }
+      if (cooldown("jubel")){ showFormError("jError", "Sabar sebentar ya, baru aja ngirim — tunggu beberapa detik lalu coba lagi 🙏", null); return; }
       var payload = {
         title: str($("jTitle").value, 90),
         category: $("jCat").value,
@@ -1235,12 +1316,14 @@
         var item = normJubel(res && res.name ? res.name : "jubel-" + Date.now(), payload);
         if (item) state.jubel.push(item);
         e.target.reset();
+        clearFormError("jError", e.target);
         setJubelForm(false);
         state.jubelCat = "Semua";
         renderAll();
         toast("✅ Listing \"" + payload.title + "\" udah tayang di papan jubel!");
       }).catch(function(){
-        toast("Gagal mengirim — koneksi/server lagi bermasalah. Coba lagi sebentar lagi.");
+        delete lastSubmit["jubel"];
+        showFormError("jError", "Gagal mengirim — koneksi/server lagi bermasalah. Isianmu nggak hilang, coba tekan Pasang Listing lagi sebentar lagi.", null);
       }).then(function(){
         btn.disabled = false; btn.textContent = "Pasang Listing";
       });
